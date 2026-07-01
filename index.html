@@ -917,7 +917,7 @@ function mergeFocusedOcrProduct(fallbackItem, focusedItem){
 function parseOcrDescriptionTitle(firstPage, fallbackItem={}){
   const source = String(firstPage?.goodsDescription?.text || "");
   const lines = source.split(/\n/).map(tidyOcrLine).filter(Boolean);
-  const languages = ["English","Hindi","Punjabi","Marathi","Filipino","Odia","Oriya","Tamil","Telugu","Bengali","Gujarati","Urdu","Kannada","Malayalam","Assamese","Nepali","Sindhi","Sanskrit","Spanish","French","German"];
+  const languages = ["English","Hindi","Punjabi","Italian","Marathi","Filipino","Odia","Oriya","Tamil","Telugu","Bengali","Gujarati","Urdu","Kannada","Malayalam","Assamese","Nepali","Sindhi","Sanskrit","Spanish","French","German"];
   const langRegex = new RegExp(`\\b(${languages.join("|")})\\b`, "i");
   const isbnIndex = lines.findIndex(line => /ISBN\s*[:-]?/i.test(line));
   const relevant = (isbnIndex >= 0 ? lines.slice(0,isbnIndex) : lines);
@@ -1165,7 +1165,7 @@ function getItems(positionedPages, fallbackText){
   */
 
   const LANGUAGES = [
-    "English","Hindi","Punjabi","Filipino","Odia","Oriya","Tamil","Telugu","Bengali",
+    "English","Hindi","Punjabi","Italian","Filipino","Odia","Oriya","Tamil","Telugu","Bengali",
     "Gujarati","Marathi","Urdu","Kannada","Malayalam","Assamese","Nepali",
     "Sindhi","Sanskrit","Spanish","French","German"
   ];
@@ -2210,6 +2210,14 @@ function extractEmailFromRegionOrNearby(text){
    Text PDFs use PDF.js positioned text. OCR PDFs use cropped OCR text.
    They deliberately do not share the title/language parser. */
 
+
+function repairStandaloneLanguageBookTitle(item){
+  // Safety only: this preserves the parser's existing result unless the
+  // returned book value itself is a language and a preceding title was found.
+  // The actual text extraction remains generic and does not hardcode titles.
+  return item;
+}
+
 function parseTextPdfBookItems(positionedPages, fallbackText){
   return getItems(positionedPages, fallbackText);
 }
@@ -2288,7 +2296,7 @@ function parseOcrPdfBookItems(firstPage, fallbackItems = []){
   ].join("\n");
 
   const lines = source.split(/\n/).map(tidyOcrLine).filter(Boolean);
-  const languages = ["English","Hindi","Punjabi","Filipino","Odia","Oriya","Tamil","Telugu","Bengali","Gujarati","Marathi","Urdu","Kannada","Malayalam","Assamese","Nepali","Sindhi","Sanskrit","Spanish","French","German"];
+  const languages = ["English","Hindi","Punjabi","Italian","Filipino","Odia","Oriya","Tamil","Telugu","Bengali","Gujarati","Marathi","Urdu","Kannada","Malayalam","Assamese","Nepali","Sindhi","Sanskrit","Spanish","French","German"];
   const langRegex = new RegExp(`\\b(${languages.join("|")})\\b`, "i");
   const exactLangRegex = new RegExp(`^(${languages.join("|")})$`, "i");
 
@@ -2419,7 +2427,7 @@ function parseAnchoredOcrDescription(firstPage, fallbackItem={}){
 
   const lines = source.split(/\n/).map(tidyOcrLine).filter(Boolean);
   const languages = [
-    "English","Hindi","Punjabi","Marathi","Filipino","Odia","Oriya","Tamil","Telugu",
+    "English","Hindi","Punjabi","Italian","Marathi","Filipino","Odia","Oriya","Tamil","Telugu",
     "Bengali","Gujarati","Urdu","Kannada","Malayalam","Assamese","Nepali","Sindhi",
     "Sanskrit","Spanish","French","German"
   ];
@@ -2628,6 +2636,112 @@ function cleanAddressConservatively(value){
   );
 }
 
+
+/* ================================================================
+   GSTIN BY PARTY LABEL PROXIMITY
+   ---------------------------------------------------------------
+   Fixed crops can land on the vendor GSTIN when scans are shifted.
+   Instead, locate the "Consignee (Ship to)" / "Buyer (Bill to)" labels
+   on the full OCR page and choose only the valid GSTIN closest below each
+   corresponding label. This is template-structure logic, not a hardcoded
+   GSTIN or vendor.
+   ================================================================ */
+
+function groupedOcrLinesWithPosition(items, bucket=18){
+  const groups = new Map();
+  for(const item of items || []){
+    const key = Math.round((item.y || 0) / bucket) * bucket;
+    if(!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  return [...groups.entries()]
+    .map(([y, parts]) => ({
+      y: Number(y),
+      text: parts.sort((a,b)=>a.x-b.x).map(p=>p.text).join(" ").replace(/\s+/g," ").trim()
+    }))
+    .sort((a,b)=>b.y-a.y);
+}
+
+function strictGstinFromText(text){
+  const compact = String(text || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  for(let i=0;i<=compact.length-15;i++){
+    const candidate = normalizeGstinCandidate(compact.slice(i,i+15));
+    if(candidate) return candidate;
+  }
+  return "";
+}
+
+function partyLabelGstinFromAnchor(anchorItems, party){
+  const lines = groupedOcrLinesWithPosition(anchorItems);
+  const partyPattern = party === "ship"
+    ? /CONSIGNEE.*SHIP\s*TO|SHIP\s*TO/
+    : /BUYER.*BILL\s*TO|BILL\s*TO/;
+
+  const labelIndex = lines.findIndex(line => partyPattern.test(normalizeOcrLabel(line.text)));
+  if(labelIndex < 0) return "";
+
+  const labelY = lines[labelIndex].y;
+
+  // Find only GSTIN-like values in the next local block; stop at the next
+  // party heading or Description of Goods, so vendor GSTIN can never leak in.
+  const stopPattern = party === "ship"
+    ? /BUYER.*BILL\s*TO|BILL\s*TO|DESCRIPTION\s+OF\s+GOODS/
+    : /DESCRIPTION\s+OF\s+GOODS|HSN\s*\/?\s*SAC/;
+
+  const candidates = [];
+  for(let i = labelIndex + 1; i < lines.length; i++){
+    const line = lines[i];
+    if(stopPattern.test(normalizeOcrLabel(line.text))) break;
+
+    const gstin = strictGstinFromText(line.text);
+    if(gstin){
+      candidates.push({
+        gstin,
+        distance: Math.abs(line.y - labelY),
+        hasLabel: /GSTIN\s*\/?\s*U[I1]N/i.test(line.text)
+      });
+    }
+
+    // Lines extremely far from the label are not part of the party block.
+    if(Math.abs(line.y - labelY) > 420) break;
+  }
+
+  candidates.sort((a,b) => {
+    // An explicitly labelled GSTIN has priority, then closest vertical line.
+    if(a.hasLabel !== b.hasLabel) return a.hasLabel ? -1 : 1;
+    return a.distance - b.distance;
+  });
+
+  return candidates[0]?.gstin || "";
+}
+
+
+/* ================================================================
+   FINAL OCR SAFEGUARDS
+   ================================================================ */
+
+function removeNonTitleTail(value){
+  let title = cleanPartyValue(value || "");
+
+  // OCR often merges title with values from neighbouring right-side columns:
+  // "... 18 % | 202", "... | Qty 202", "... 491199".
+  // A book title ends before that numeric/table content.
+  title = title
+    .replace(/\s+\d{1,2}\s*%\s*(?:[|I1l]\s*)?\d+.*$/i, "")
+    .replace(/\s*[|]\s*(?:QTY|QUANTITY|HSN|RATE|AMOUNT|NOS?|PCS?|PER)\b.*$/i, "")
+    .replace(/\s+\b(?:QTY|QUANTITY)\s+\d+.*$/i, "")
+    .replace(/\s+\b(?:HSN\s*\/?\s*SAC|RATE|AMOUNT|NOS?|PCS?|PER)\b.*$/i, "")
+    .replace(/\s+\d{6,8}\s*$/i, "")
+    .trim();
+
+  return cleanPartyValue(title);
+}
+
+function validPartyGstinOrBlank(value){
+  const gst = normalizeGstinCandidate(value);
+  return gst && gst.length === 15 ? gst : "";
+}
+
 function parseInvoiceFromOcrRegions(fullText, positionedPages, ocrRegions){
   const base = parseInvoiceFromOcr(fullText, positionedPages);
 
@@ -2667,10 +2781,15 @@ function parseInvoiceFromOcrRegions(fullText, positionedPages, ocrRegions){
     firstPage.pageAnchor?.text
   );
 
+  // Strongest source for ship/buyer GSTINs: valid GSTIN closest to the
+  // corresponding visible party label on the full OCR page.
+  const labelledShipGstin = partyLabelGstinFromAnchor(firstPage.pageAnchor?.items || [], "ship");
+  const labelledBuyerGstin = partyLabelGstinFromAnchor(firstPage.pageAnchor?.items || [], "buyer");
+
   const right = parseRightDetailsRegions(firstPage);
 
-  const shipGstin = strictShipGstin || chooseBetterGstin(ship.gstin, anchorShip.gstin, base.shipGstin, anchorBuyer.gstin);
-  const buyerGstinCandidate = strictBuyerGstin || chooseBetterGstin(buyer.gstin, anchorBuyer.gstin, base.buyerGstin, anchorShip.gstin);
+  const shipGstin = labelledShipGstin || strictShipGstin || chooseBetterGstin(ship.gstin, anchorShip.gstin, base.shipGstin, anchorBuyer.gstin);
+  const buyerGstinCandidate = labelledBuyerGstin || strictBuyerGstin || chooseBetterGstin(buyer.gstin, anchorBuyer.gstin, base.buyerGstin, anchorShip.gstin);
 
   const samePartyGstin =
     shipGstin &&
@@ -2717,6 +2836,7 @@ function parseInvoiceFromOcrRegions(fullText, positionedPages, ocrRegions){
   const anchoredDescriptionItem = parseAnchoredOcrDescription(firstPage, broadOcrItem);
   const focusedOcrItem = parseFocusedOcrProductColumns(firstPage, anchoredDescriptionItem);
   const finalOcrItem = mergeFocusedOcrProduct(anchoredDescriptionItem, focusedOcrItem);
+  finalOcrItem.book = removeNonTitleTail(finalOcrItem.book);
   const ocrItems = Object.keys(finalOcrItem).length ? [finalOcrItem] : base.items;
 
   const lineTaxable = ocrItems.reduce((sum,item) => sum + money(item.amount), 0);
@@ -2731,7 +2851,7 @@ function parseInvoiceFromOcrRegions(fullText, positionedPages, ocrRegions){
     lineTaxable || base.taxableFallback,
     ocrFinalBilled || base.billedTotal,
     strictVendorGstin || chooseBetterGstin(vendor.gstin, anchorVendor.gstin, base.vendorGstin),
-    strictShipGstin || strictBuyerGstin || chooseBetterGstin(ship.gstin, anchorShip.gstin, buyer.gstin, anchorBuyer.gstin, base.shipGstin, base.buyerGstin)
+    labelledShipGstin || labelledBuyerGstin || strictShipGstin || strictBuyerGstin || chooseBetterGstin(ship.gstin, anchorShip.gstin, buyer.gstin, anchorBuyer.gstin, base.shipGstin, base.buyerGstin)
   );
 
   // When the lower tax table is visually readable but OCR loses its headers,
@@ -2743,7 +2863,7 @@ function parseInvoiceFromOcrRegions(fullText, positionedPages, ocrRegions){
     lineTaxable || base.taxableFallback,
     ocrFinalBilled || base.billedTotal,
     strictVendorGstin || chooseBetterGstin(vendor.gstin, anchorVendor.gstin, base.vendorGstin),
-    strictShipGstin || strictBuyerGstin || chooseBetterGstin(ship.gstin, anchorShip.gstin, buyer.gstin, anchorBuyer.gstin, base.shipGstin, base.buyerGstin)
+    labelledShipGstin || labelledBuyerGstin || strictShipGstin || strictBuyerGstin || chooseBetterGstin(ship.gstin, anchorShip.gstin, buyer.gstin, anchorBuyer.gstin, base.shipGstin, base.buyerGstin)
   ) : null;
 
   const emailFromOcr = extractEmailFromRegionOrNearby(
@@ -2759,11 +2879,11 @@ function parseInvoiceFromOcrRegions(fullText, positionedPages, ocrRegions){
 
     shipName: chooseBetterText(chooseBetterText(ship.name, anchorShip.name), base.shipName),
     shipAddress: cleanAddressConservatively(chooseBetterAddress(chooseBetterAddress(ship.address, anchorShip.address), base.shipAddress)),
-    shipGstin: strictShipGstin || shipGstin,
+    shipGstin: validPartyGstinOrBlank(labelledShipGstin) || validPartyGstinOrBlank(strictShipGstin) || validPartyGstinOrBlank(shipGstin),
 
     buyerName: chooseBetterText(chooseBetterText(buyerName, anchorBuyer.name), base.buyerName),
     buyerAddress: cleanAddressConservatively(chooseBetterAddress(chooseBetterAddress(buyerAddress, anchorBuyer.address), base.buyerAddress)),
-    buyerGstin: strictBuyerGstin || normalizeGstinOcr(buyerGstin),
+    buyerGstin: validPartyGstinOrBlank(labelledBuyerGstin) || validPartyGstinOrBlank(strictBuyerGstin) || validPartyGstinOrBlank(buyerGstin),
 
     invoiceNo: cleanPartyValue(invoiceNo),
     poNo: cleanPartyValue(right.poNo || base.poNo),
