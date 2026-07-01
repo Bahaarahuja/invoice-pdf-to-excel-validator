@@ -229,7 +229,10 @@
   </div>
 </main>
 
-<script>
+<script>// Shared language registry for both selectable-text and OCR parsers.
+const SUPPORTED_BOOK_LANGUAGES = ["Assamese","Bengali","Bodo","Dogri","English","Gujarati","Hindi","Kannada","Kashmiri","Konkani","Maithili","Malayalam","Manipuri","Marathi","Meitei","Nepali","Odia","Oriya","Punjabi","Sanskrit","Santali","Sindhi","Tamil","Telugu","Urdu","Afrikaans","Albanian","Amharic","Arabic","Armenian","Azerbaijani","Basque","Belarusian","Bosnian","Bulgarian","Burmese","Catalan","Chinese","Croatian","Czech","Danish","Dutch","Estonian","Filipino","Finnish","French","Galician","Georgian","German","Greek","Hebrew","Hungarian","Icelandic","Indonesian","Italian","Japanese","Javanese","Kazakh","Khmer","Korean","Kurdish","Lao","Latvian","Lithuanian","Macedonian","Malay","Maltese","Mongolian","Norwegian","Pashto","Persian","Polish","Portuguese","Romanian","Russian","Serbian","Sinhala","Slovak","Slovenian","Somali","Spanish","Swahili","Swedish","Tagalog","Thai","Turkish","Ukrainian","Uzbek","Vietnamese","Yoruba","Zulu"];
+
+
 pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 const $ = id => document.getElementById(id);
 const TOL = 0.50;
@@ -917,8 +920,8 @@ function mergeFocusedOcrProduct(fallbackItem, focusedItem){
 function parseOcrDescriptionTitle(firstPage, fallbackItem={}){
   const source = String(firstPage?.goodsDescription?.text || "");
   const lines = source.split(/\n/).map(tidyOcrLine).filter(Boolean);
-  const languages = ["English","Hindi","Punjabi","Italian","Marathi","Filipino","Odia","Oriya","Tamil","Telugu","Bengali","Gujarati","Urdu","Kannada","Malayalam","Assamese","Nepali","Sindhi","Sanskrit","Spanish","French","German"];
-  const langRegex = new RegExp(`\\b(${languages.join("|")})\\b`, "i");
+  const languages = LANGUAGES;
+  const langRegex = new RegExp(`\\b(${LANGUAGES.join("|")})\\b`, "i");
   const isbnIndex = lines.findIndex(line => /ISBN\s*[:-]?/i.test(line));
   const relevant = (isbnIndex >= 0 ? lines.slice(0,isbnIndex) : lines);
 
@@ -1144,6 +1147,65 @@ function parsePartyBlock(t, label, nextLabel){
   return { name, address, gstin };
 }
 
+
+/* Resolve title/language from the Description-of-Goods lines after PDF.js
+   has reconstructed them. Handles standalone language, "(HUNGARIAN)",
+   "HUNGARIAN)", and "Title - Hungarian" without hardcoding any title. */
+function resolveDirectBookAndLanguage(lines, currentBook="", currentLanguage=""){
+  const languagePattern = new RegExp(`\\b(${SUPPORTED_BOOK_LANGUAGES.join("|")})\\b`, "i");
+  const exactLanguagePattern = new RegExp(`^[\\s(\\[]*(${SUPPORTED_BOOK_LANGUAGES.join("|")})[\\s)\\].,;:-]*$`, "i");
+
+  const candidates = (lines || [])
+    .map(v => String(v || "").replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .filter(v => !/^ISBN\s*[:-]?/i.test(v))
+    .filter(v => !/^(?:SL|NO\.?|DESCRIPTION OF GOODS|TOTAL)$/i.test(v))
+    .filter(v => !/^\d{1,8}\s*(?:-|$)/.test(v))
+    .filter(v => !/PRINTED\s+MATERIAL/i.test(v));
+
+  let language = currentLanguage || "";
+  let book = currentBook || "";
+
+  for(let i=0; i<candidates.length; i++){
+    const line = candidates[i];
+    const match = line.match(languagePattern);
+    if(!match) continue;
+
+    language = match[1];
+    const titleOnSameLine = line
+      .replace(new RegExp(`\\(?\\b${language}\\b\\)?`, "i"), "")
+      .replace(/[()[\]]/g, "")
+      .replace(/\s*[-–—,:;]\s*$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if(titleOnSameLine && /[A-Za-z]{2,}/.test(titleOnSameLine)){
+      book = titleOnSameLine;
+      break;
+    }
+
+    // Language on its own line such as "HUNGARIAN)" — take preceding title.
+    if(exactLanguagePattern.test(line)){
+      for(let j=i-1; j>=0; j--){
+        const previous = candidates[j]
+          .replace(/[()[\]]/g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        if(previous && !exactLanguagePattern.test(previous) && /[A-Za-z]{2,}/.test(previous)){
+          book = previous;
+          break;
+        }
+      }
+      if(book) break;
+    }
+  }
+
+  // Never allow a standalone language (with punctuation) to be stored as book name.
+  if(exactLanguagePattern.test(book || "")) book = "";
+
+  return {book, language};
+}
+
 function getItems(positionedPages, fallbackText){
   /*
     BOOK / DESCRIPTION-OF-GOODS PARSER
@@ -1164,11 +1226,7 @@ function getItems(positionedPages, fallbackText){
         splits "ISBN:-" and the digits into different text items.
   */
 
-  const LANGUAGES = [
-    "English","Hindi","Punjabi","Italian","Filipino","Odia","Oriya","Tamil","Telugu","Bengali",
-    "Gujarati","Marathi","Urdu","Kannada","Malayalam","Assamese","Nepali",
-    "Sindhi","Sanskrit","Spanish","French","German"
-  ];
+  const LANGUAGES = SUPPORTED_BOOK_LANGUAGES;
 
   const languageRegex = new RegExp(`\\b(${LANGUAGES.join("|")})\\b`, "i");
 
@@ -1367,6 +1425,7 @@ function getItems(positionedPages, fallbackText){
 
     const quantityMatch = String(quantityItem?.text || "").match(/([\d,]+(?:\.\d+)?)\s*([A-Za-z.]+)?/);
     const details = parseDescription(items, descriptionRight, rowY);
+    const resolvedDescription = resolveDirectBookAndLanguage(details.lines || [], details.book, details.language);
 
     /*
       ISBN fallback:
@@ -1383,8 +1442,8 @@ function getItems(positionedPages, fallbackText){
       : "";
 
     return [{
-      book: details.book,
-      language: details.language,
+      book: resolvedDescription.book,
+      language: resolvedDescription.language,
       isbn: details.isbn || fallbackIsbn,
       hsn: clean(hsnItem.text),
       qty: quantityMatch ? money(quantityMatch[1]) : 0,
@@ -1407,14 +1466,16 @@ function getItems(positionedPages, fallbackText){
   );
 
   if(numericMatch || isbn){
+    const beforeIsbnText = text.split(/ISBN\s*[:-]?/i)[0] || "";
+    const fallbackResolved = resolveDirectBookAndLanguage(beforeIsbnText.split(/\n|\s{2,}/), "", language);
     return [{
       hsn: clean(numericMatch?.[1] || ""),
       qty: money(numericMatch?.[2]),
       unit: clean((numericMatch?.[3] || "").replace(/\./g,"").toUpperCase()),
       rate: money(numericMatch?.[4]),
       amount: money(numericMatch?.[5]),
-      book: "",
-      language,
+      book: fallbackResolved.book,
+      language: fallbackResolved.language || language,
       isbn
     }];
   }
@@ -2039,8 +2100,8 @@ function repairCommonOcrTitleArtifacts(value){
 function extractOcrGoodsItem(goodsText, fallbackItem = {}){
   const raw = String(goodsText || "").replace(/\r/g,"");
   const lines = raw.split(/\n/).map(tidyOcrLine).filter(Boolean);
-  const languageList = ["English","Hindi","Punjabi","Marathi","Odia","Oriya","Tamil","Telugu","Bengali","Gujarati","Marathi","Urdu","Kannada","Malayalam","Assamese","Nepali","Sindhi","Sanskrit","Spanish","French","German"];
-  const languageRegex = new RegExp(`\\b(${languageList.join("|")})\\b`, "i");
+  const languageList = LANGUAGES;
+  const languageRegex = new RegExp(`\\b(${LANGUAGES.join("|")})\\b`, "i");
   const isbnLineIndex = lines.findIndex(line => /ISBN\s*[:-]?/i.test(line));
   const candidates = (isbnLineIndex >= 0 ? lines.slice(0,isbnLineIndex) : lines)
     .filter(line => !/^(?:SL|NO\.?|DESCRIPTION\s+OF\s+GOODS|HSN\s*\/?\s*SAC|QUANTITY|RATE|PER|AMOUNT)$/i.test(normalizeOcrLabel(line)))
@@ -2296,8 +2357,8 @@ function parseOcrPdfBookItems(firstPage, fallbackItems = []){
   ].join("\n");
 
   const lines = source.split(/\n/).map(tidyOcrLine).filter(Boolean);
-  const languages = ["English","Hindi","Punjabi","Italian","Filipino","Odia","Oriya","Tamil","Telugu","Bengali","Gujarati","Marathi","Urdu","Kannada","Malayalam","Assamese","Nepali","Sindhi","Sanskrit","Spanish","French","German"];
-  const langRegex = new RegExp(`\\b(${languages.join("|")})\\b`, "i");
+  const languages = LANGUAGES;
+  const langRegex = new RegExp(`\\b(${LANGUAGES.join("|")})\\b`, "i");
   const exactLangRegex = new RegExp(`^(${languages.join("|")})$`, "i");
 
   const isbnIndex = lines.findIndex(line => /ISBN\s*[:-]?/i.test(line));
@@ -2426,13 +2487,9 @@ function parseAnchoredOcrDescription(firstPage, fallbackItem={}){
   ].join("\n");
 
   const lines = source.split(/\n/).map(tidyOcrLine).filter(Boolean);
-  const languages = [
-    "English","Hindi","Punjabi","Italian","Marathi","Filipino","Odia","Oriya","Tamil","Telugu",
-    "Bengali","Gujarati","Urdu","Kannada","Malayalam","Assamese","Nepali","Sindhi",
-    "Sanskrit","Spanish","French","German"
-  ];
-  const langRegex = new RegExp(`\\b(${languages.join("|")})\\b`, "i");
-  const exactLang = new RegExp(`^(${languages.join("|")})$`, "i");
+  const languages = LANGUAGES;
+  const langRegex = new RegExp(`\\b(${LANGUAGES.join("|")})\\b`, "i");
+  const exactLang = new RegExp(`^(${LANGUAGES.join("|")})$`, "i");
 
   const isbnIdx = lines.findIndex(line => /ISBN\s*[:-]?/i.test(line));
   const section = (isbnIdx >= 0 ? lines.slice(0, isbnIdx) : lines);
@@ -2714,6 +2771,14 @@ function partyLabelGstinFromAnchor(anchorItems, party){
 
   return candidates[0]?.gstin || "";
 }
+
+
+/* ================================================================
+   SUPPORTED BOOK LANGUAGES
+   ---------------------------------------------------------------
+   Used by the text-PDF and OCR parsers. Add another label here if a vendor
+   uses a language name that is not in this broad dictionary.
+   ================================================================ */
 
 
 /* ================================================================
