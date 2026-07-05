@@ -1,0 +1,381 @@
+:root {
+  --maroon:#9a6c45;
+  --maroon-deep:#765033;
+  --cream:#fbf0d4;
+  --paper:#fffaf0;
+  --warm-bg:#f7efe2;
+  --line:#d4ba94;
+  --ink:#2c2925;
+  --muted:#6d6258;
+  --light:#f3dfb0;
+  --ok-bg:#d9ead3;
+  --ok-fg:#256029;
+  --bad-bg:#f4cccc;
+  --bad-fg:#9c0006;
+  --review-bg:#fff2cc;
+  --review-fg:#7f6000;
+}
+
+* { box-sizing:border-box; }
+
+body {
+  margin:0;
+  font-family:Arial, sans-serif;
+  background:var(--warm-bg);
+  color:var(--ink);
+}
+
+header {
+  background:var(--maroon);
+  color:#fffdf5;
+  padding:28px max(20px,calc((100% - 1480px)/2));
+  border-bottom:4px solid var(--maroon-deep);
+}
+
+header h1 {
+  margin:0 0 8px;
+  font-size:28px;
+}
+
+header p {
+  margin:0;
+  line-height:1.45;
+}
+
+main {
+  max-width:1480px;
+  margin:24px auto;
+  padding:0 20px 50px;
+}
+
+.card {
+  background:var(--paper);
+  border:1px solid #e3d7bb;
+  border-radius:12px;
+  padding:20px;
+  margin-bottom:18px;
+  box-shadow:0 7px 20px rgba(92,63,27,.10);
+}
+
+.hidden { display:none !important; }
+
+.drop {
+  padding:30px;
+  text-align:center;
+  background:#fff9e9;
+  border:2px dashed #c6a957;
+  border-radius:10px;
+}
+
+.dropzone {
+  transition:border-color .15s ease, background .15s ease, transform .15s ease;
+  cursor:pointer;
+}
+
+.dropzone:hover,
+.dropzone:focus {
+  border-color:#af8d29;
+  background:#fff5dd;
+  outline:none;
+}
+
+.dropzone.active {
+  border-color:var(--maroon);
+  background:#fff1d1;
+  transform:translateY(-1px);
+}
+
+input,
+textarea,
+select {
+  width:100%;
+  padding:8px 9px;
+  border:1px solid var(--line);
+  border-radius:6px;
+  font:inherit;
+  background:#fffdf7;
+  color:var(--ink);
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  outline:2px solid #d4b761;
+  border-color:#af8d29;
+}
+
+textarea {
+  min-height:76px;
+  resize:vertical;
+}
+
+button {
+  background:var(--maroon);
+  color:#fffdf5;
+  border:0;
+  border-radius:7px;
+  padding:10px 15px;
+  font-weight:bold;
+  cursor:pointer;
+}
+
+button:hover { background:var(--maroon-deep); }
+
+button.secondary {
+  color:var(--ink);
+  background:#eee4ca;
+}
+
+button:disabled {
+  opacity:.55;
+  cursor:not-allowed;
+}
+
+.actions {
+  display:flex;
+  gap:10px;
+  flex-wrap:wrap;
+  margin-top:14px;
+}
+
+.actions.centered {
+  justify-content:center;
+}
+
+.queue-actions {
+  align-items:center;
+  justify-content:space-between;
+}
+
+.msg {
+  margin-top:14px;
+  white-space:pre-wrap;
+  line-height:1.45;
+  padding:12px;
+  border-radius:7px;
+  background:var(--cream);
+  color:#62442e;
+  border-left:4px solid var(--maroon);
+}
+
+.small {
+  font-size:12px;
+  color:var(--muted);
+  line-height:1.4;
+}
+
+.toolbar {
+  display:flex;
+  gap:14px;
+  flex-wrap:wrap;
+  align-items:end;
+  justify-content:space-between;
+}
+
+.toolbar-group {
+  display:flex;
+  gap:12px;
+  flex-wrap:wrap;
+  align-items:end;
+}
+
+.toolbar-group.grow {
+  flex:1 1 520px;
+}
+
+.toolbar-field {
+  min-width:170px;
+}
+
+.toolbar-field span {
+  display:block;
+  margin:0 0 5px;
+  font-size:12px;
+  font-weight:bold;
+  color:var(--muted);
+}
+
+.summary-bar {
+  margin-top:14px;
+  padding:10px 12px;
+  border:1px solid #e3d7bb;
+  border-radius:8px;
+  background:#fff8e8;
+  color:#6b543f;
+  font-size:13px;
+}
+
+.table-wrap {
+  overflow:auto;
+  border:1px solid var(--line);
+  margin-top:14px;
+  border-radius:10px;
+}
+
+table {
+  width:100%;
+  min-width:2720px;
+  border-collapse:collapse;
+  font-size:13px;
+  background:#fffdfa;
+}
+
+th {
+  position:sticky;
+  top:0;
+  z-index:2;
+  background:var(--light);
+  border:1px solid #000;
+  padding:9px;
+  font-weight:bold;
+  text-align:left;
+  vertical-align:bottom;
+}
+
+td {
+  border:1px solid #000;
+  padding:6px;
+  vertical-align:top;
+  background:#fffdfa;
+}
+
+.records-table td input,
+.records-table td textarea {
+  border-radius:4px;
+  min-width:110px;
+  background:#fffdf7;
+}
+
+.records-table td textarea {
+  min-height:64px;
+}
+
+.records-table td[data-field="fileName"] {
+  min-width:200px;
+}
+
+.records-table td[data-field="bookName"] {
+  min-width:260px;
+}
+
+.records-table td[data-field="language"] {
+  min-width:130px;
+}
+
+.records-table td[data-field="isbn"] {
+  min-width:170px;
+}
+
+.records-table td[data-field="qty"] {
+  min-width:100px;
+}
+
+.records-table td[data-field="rate"],
+.records-table td[data-field="printedAmount"],
+.records-table td[data-field="taxableAmount"],
+.records-table td[data-field="billedTotal"] {
+  min-width:120px;
+}
+
+.readonly-value {
+  min-width:90px;
+  line-height:1.4;
+  white-space:pre-wrap;
+}
+
+.cell-input.field-error,
+.cell-textarea.field-error,
+.readonly-value.field-error,
+.records-table td.field-error {
+  border-color:#c85050;
+  background:#fff0f0;
+  box-shadow:inset 0 0 0 1px #d46b6b;
+}
+
+.cell-input.field-warning,
+.cell-textarea.field-warning,
+.readonly-value.field-warning,
+.records-table td.field-warning {
+  border-color:#d0a03e;
+  background:#fff7dd;
+  box-shadow:inset 0 0 0 1px #dfb862;
+}
+
+.record-duplicate td {
+  background:#fff7dd;
+}
+
+.record-error td.status-cell {
+  background:var(--bad-bg);
+  color:var(--bad-fg);
+  font-weight:bold;
+}
+
+.record-review td.status-cell {
+  background:var(--review-bg);
+  color:var(--review-fg);
+  font-weight:bold;
+}
+
+.record-ok td.status-cell {
+  background:var(--ok-bg);
+  color:var(--ok-fg);
+  font-weight:bold;
+}
+
+.status-pill {
+  display:inline-block;
+  min-width:92px;
+  padding:6px 8px;
+  border-radius:999px;
+  text-align:center;
+  font-size:12px;
+  font-weight:bold;
+}
+
+.status-pill.ok {
+  background:var(--ok-bg);
+  color:var(--ok-fg);
+}
+
+.status-pill.bad {
+  background:var(--bad-bg);
+  color:var(--bad-fg);
+}
+
+.status-pill.review {
+  background:var(--review-bg);
+  color:var(--review-fg);
+}
+
+.note-cell {
+  min-width:260px;
+  line-height:1.4;
+}
+
+.empty-state {
+  padding:28px 16px;
+  text-align:center;
+  color:var(--muted);
+  background:#fffaf0;
+}
+
+@media (max-width:900px) {
+  .toolbar {
+    flex-direction:column;
+    align-items:stretch;
+  }
+
+  .toolbar-group,
+  .toolbar-group.grow {
+    width:100%;
+  }
+
+  .queue-actions {
+    align-items:flex-start;
+  }
+
+  .toolbar-field {
+    flex:1 1 100%;
+  }
+}
